@@ -1,0 +1,17 @@
+Core mechanism:
+The kernel entry point SYSCALL jumps to is a small dispatcher, not one monolithic function. Before executing SYSCALL, the calling code places a syscall number in the EAX register
+(the low 32 bits of RAX — the number itself is a 32-bit value).
+
+On x64 Windows, the dispatcher uses that number as an index into KiServiceTable — a table of relative offsets to kernel functions(not absolute pointers; the kernel adds the offset to the table's base
+address to compute the actual function address). The legacy term SSDT (System Service Descriptor Table) refers to the outer structure containing a pointer to KiServiceTable, its count,
+and the argument table — both terms are used interchangeably in practice.
+
+PatchGuard actively monitors KiServiceTable/SSDT on 64-bit Windows. Any tampering triggers an immediate bugcheck (BSOD).
+
+Offensive relevance (historical, now largely closed)
+Pre-PatchGuard (32-bit Windows), overwriting an SSDT entry allowed interception of every call to that kernel function system-wide — a classic rootkit/early-AV technique.
+On modern 64-bit Windows, this specific technique is dead. This directly motivated the shift to user-mode hooking (Concept 4) as the primary interception point for both malware and defensive tooling.
+
+Defensive relevance
+PatchGuard is why modern EDR vendors cannot hook in the kernel's dispatch table and must instead rely on user-mode hooks or legitimate kernel callback APIs
+(e.g., PsSetCreateProcessNotifyRoutine, ETW-based kernel providers) that Microsoft explicitly supports.
