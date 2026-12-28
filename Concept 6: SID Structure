@@ -1,0 +1,30 @@
+Core mechanism:
+A Security Identifier (SID) uniquely identifies a security principal. Format:
+
+S-1-5-21-<domain-identifier>-<RID>
+
+The domain portion (S-1-5-21-X-Y-Z) is shared by every object within that domain. The final number is the RID (Relative Identifier) — unique per object within the domain,
+assigned sequentially as objects are created.
+
+Universal, hardcoded RIDs present in every Windows domain regardless of configuration:
+
+ RID	      Principal
+___________________________________________________
+ 500	      Administrator
+___________________________________________________
+ 501	      Guest
+___________________________________________________
+ 502	      krbtgt
+___________________________________________________
+ 512	      Domain Admins
+___________________________________________________
+ 519	      Enterprise Admins
+___________________________________________________
+
+Offensive relevance:
+. Recognizing S-1-5-21-[domain]-500 instantly identifies the built-in Administrator account regardless of whether it's been renamed — useful during enumeration and when reading tool output
+ (BloodHound, dsacls, etc.) on an unfamiliar domain.
+. Group membership is implemented by adding a group SID to a token, not by altering the user's own SID — this is why ACL abuse targeting group membership (e.g., adding a controlled account to Domain Admins) grants access without ever touching the compromised account's identity.
+
+Defensive relevance:
+Monitoring for unexpected group SID additions to privileged groups (Domain Admins, Enterprise Admins) is a standard AD security monitoring control.
