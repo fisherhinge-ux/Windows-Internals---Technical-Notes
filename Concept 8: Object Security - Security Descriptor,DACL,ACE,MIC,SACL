@@ -1,0 +1,34 @@
+Core mechanism:
+  Every securable object (files, folders, registry keys, processes, services) carries a Security Descriptor, containing:
+
+. Owner SID — owner can always modify the DACL regardless of its current contents.
+. Group SID — legacy, largely unused.
+. DACL (Discretionary Access Control List) — the list that actually governs access.
+. SACL (System Access Control List) — governs auditing/logging, not access.
+
+. A DACL is a list of ACEs (Access Control Entries), each containing a SID, a 32-bit access mask (which specific rights are covered), and a type (Allow or Deny). 
+Deny ACEs are evaluated before Allow ACEs during the walk.
+
+. Mandatory Integrity Control (MIC) (introduced Windows Vista) sits as a layer above DACL evaluation. Every process has an integrity level in its token (Low/Medium/High/System); 
+every object carries an integrity level in its SACL. Rule: a process cannot write to an object at a higher integrity level than itself, even if the DACL would otherwise permit it.
+
+Correct kernel access-check order (confirmed, not the commonly-misstated order):
+
+1. Privilege check (e.g., SeDebugPrivilege — can bypass DACL entirely for process objects)
+2. MIC check (mandatory — cannot be overridden by DACL; blocks write-up immediately)
+3. DACL walk (discretionary — ACE by ACE, token's SIDs compared against each ACE)
+4. SACL evaluation (auditing — fires regardless of allow/deny outcome)
+
+MIC is evaluated before the DACL specifically because mandatory policy cannot be overridden by discretionary (owner-controlled) policy — 
+that is the entire point of the mandatory/discretionary distinction.
+
+Offensive relevance:
+Understanding this exact order tells you which layer to target: 
+. if MIC blocks a write (standard/elevated-admin writing to a System-integrity object), no DACL misconfiguration can help — the access check never even reaches the DACL.
+. UAC bypass techniques fundamentally exist because of this ordering — they target achieving High integrity without triggering the consent prompt, since integrity level (not group membership/DACL)
+  is the actual gate on many sensitive operations.
+. This is the exact same model abused in AD ACL attacks (GenericAll, WriteDACL, ForceChangePassword, AdminSDHolder abuse) — local objects and domain objects share the identical underlying
+  access-check architecture.
+
+Defensive relevance
+SACL-based auditing (e.g., on sensitive registry keys, LSASS, AD replication rights) is how most real-world detections for credential theft and lateral movement are actually built.
