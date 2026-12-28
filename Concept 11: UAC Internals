@@ -1,0 +1,64 @@
+Core mechanism —
+the problem solved: Pre-Vista, logging in as a local Administrator meant every process (browser, PDF reader, everything) ran with full Administrator rights continuously — 
+ no separation between everyday activity and actions that genuinely require elevated privilege.
+
+Split token model: When an Administrator account logs in, Windows generates two tokens:
+
+A full Administrator token — Administrators group SID enabled, High integrity.
+A filtered/standard token — Administrators group SID marked deny-only/disabled, several privileges stripped, Medium integrity.
+
+By default, every process launched uses the filtered token (Medium integrity).
+The full token remains dormant until an explicit elevation request triggers the UAC consent prompt — approval launches that one process under the full token; everything else continues at Medium.
+
+Standard (non-admin) users do not have a second token at all. There is no dormant Administrator token to activate.Elevation for a standard user requires supplying a different account's credentials
+(e.g., Administrator), which launches an entirely separate process under that different account's own token — not an upgrade of the standard user's own identity.
+This matters for auditing: event logs attribute the elevated action to the Administrator account that was authenticated, not to the standard user physically present at the keyboard.
+
+Elevation detection — two mechanisms:
+
+Application Manifest (modern, explicit) — embedded XML declaring requestedExecutionLevel:
+asInvoker — runs at the launching process's current level, no elevation.
+highestAvailable — uses the highest level the current user can reach.
+requireAdministrator — always demands elevation.
+
+Installer Detection Heuristic (legacy, implicit, 32-bit executables only) — Windows inspects filenames/version metadata for installer-like patterns
+("setup," "install," "update," "patch") and auto-triggers the UAC prompt even without a manifest declaration. Configurable/disableable via EnableInstallerDetection.
+
+Auto-elevation (no prompt at all): A small set of Microsoft-signed binaries (Control Panel applets, taskmgr.exe, fodhelper.exe, etc.) are permitted to elevate silently,
+conditional on two factors together: (1) a valid Microsoft digital signature, AND (2) residing in a protected, non-user-writable directory (System32, etc.).
+Neither factor alone is sufficient — the same signed binary placed in a writable user folder does not auto-elevate.
+
+Offensive side — UAC Bypass (Fodhelper example)
+
+fodhelper.exe is signed, resides in System32, and is flagged for auto-elevation. On execution it queries:
+
+HKCU\Software\Classes\ms-settings\shell\open\command
+
+— a registry path under HKCU, writable by a standard user without any elevation. Planting a malicious command there and then launching fodhelper.exe causes the trusted,
+auto-elevating binary to execute attacker-controlled code at High integrity, with no consent prompt. Fodhelper itself is never modified or tampered with.
+
+cmd
+reg add "HKCU\Software\Classes\ms-settings\shell\open\command" /d "C:\temp\shell.exe" /f
+reg add "HKCU\Software\Classes\ms-settings\shell\open\command" /v "DelegateExecute" /f
+C:\Windows\System32\fodhelper.exe
+
+Root cause (generalized): both the Fodhelper bypass and the unquoted service path vulnerability (Concept 10) share the same underlying pattern — a higher-privileged,
+trusted component consumes attacker-controllable input (a registry key, a filesystem search path) without validating the trustworthiness of the source of that input,
+allowing a lower-privileged actor to hijack what the elevated/trusted context loads or executes.
+
+Verification command:
+
+cmd
+whoami /groups
+
+Look for the Mandatory Label line:
+
+Mandatory Label\Medium Mandatory Level   (standard/non-elevated)
+Mandatory Label\High Mandatory Level     (elevated)
+
+BUILTIN\Administrators will be present in the elevated token's group listing and absent/deny-only in the filtered (Medium) token — direct confirmation of the split-token model.
+
+Defensive relevance
+UAC auto-elevation whitelist entries are a known, actively maintained attack surface; Microsoft periodically patches specific bypasses (Fodhelper, Eventvwr, sdclt, etc.) as they're discovered
+but the underlying trust model (signature + path, no input-source validation) remains structurally the same.
+Monitoring HKCU writes to known auto-elevate binary lookup paths (ms-settings, mscfile, etc.) is a practical detection for this specific bypass family.
