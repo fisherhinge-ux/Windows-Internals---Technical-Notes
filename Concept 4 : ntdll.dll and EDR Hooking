@@ -1,0 +1,21 @@
+Core mechanism: 
+Application code never calls SYSCALL directly. The real call chain is:
+
+Application → ReadFile() [kernel32.dll] → NtReadFile() [ntdll.dll] → SYSCALL instruction (inside ntdll stub)
+ntdll.dll is the last user-mode layer — the only DLL containing the actual SYSCALL instruction stubs for Windows's core services.
+
+Modern EDR products place their monitoring hooks here: they patch the first few bytes of functions inside ntdll.dll so that, before the real syscall executes, control detours into 
+  the EDR's own inspection/logging code, then continues to the real syscall stub.
+
+The kernel cannot distinguish the origin of a syscall. By the time execution reaches SYSCALL, the kernel only sees a valid instruction and a syscall number in EAX/RAX
+  — it has no way to know whether that call originated from ntdll.dll's legitimate stub or from hand-crafted assembly built elsewhere.
+
+  Offensive relevance
+. Direct/Indirect Syscall Evasion (tooling examples: SysWhispers, Cobalt Strike/Sliver BOFs): malware manually reconstructs the syscall number and SYSCALL instruction itself, bypassing ntdll.dll entirely.
+  Since the EDR hook lives inside ntdll's code, a call that never executes through ntdll never trips the hook.
+
+. This is the primary technique behind modern LSASS access evasion, credential dumping tools, and process injection frameworks attempting to avoid EDR detection.
+
+Defensive relevance
+Detection shifts to behavioral/kernel-level telemetry (ETW, kernel callbacks) rather than user-mode hooks, since user-mode hooks are provably bypassable by design.
+Defenders increasingly correlate unusual call patterns (e.g., a process making direct syscalls with no corresponding ntdll call stack) as a detection signal in itself.
