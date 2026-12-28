@@ -1,0 +1,32 @@
+Core mechanism: 
+ LSASS (Local Security Authority Subsystem Service) — lsass.exe — runs as a single, always-SYSTEM, user-mode (Ring 3) process in Session 0 (reserved for system services, 
+ isolated from interactive user sessions via Session 0 Isolation, introduced Windows Vista).
+
+LSASS loads authentication packages (DLLs), each handling a protocol:
+. MSV1_0 — NTLM package; holds NT hashes of logged-in users (used to compute challenge-response locally; the hash itself never leaves the machine).
+. Kerberos — holds TGTs and service tickets for logged-in users.
+. WDigest — historically cached plaintext passwords for HTTP Digest auth support. Disabled by default since Windows 8.1/Server 2012 R2 via:
+  "HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest
+  Value: UseLogonCredential (REG_DWORD) — 0 = disabled, 1 = enabled"
+. DPAPI master keys, cached domain credentials, TSPKG — additional secret material (browser/WiFi secrets, RDP creds, offline domain logon hashes).
+
+Access control: Opening a handle to LSASS with read access requires SeDebugPrivilege, which bypasses the normal DACL walk for process objects entirely. 
+This privilege is held by SYSTEM/local Administrators by default but must be explicitly enabled in the token before use.
+
+Credential Guard (Windows 10/11, Server 2016+): moves credential material into an isolated, hypervisor-protected enclave (VSM — Virtual Secure Mode).
+LSASS can still use credentials to respond to auth challenges but cannot directly read the raw material. A full LSASS memory dump under Credential Guard yields stubs, not usable hashes/keys.
+
+Offensive relevance:
+. Credential dumping (e.g., Mimikatz sekurlsa::logonpasswords) requires privilege::debug first — enabling SeDebugPrivilege in the current token so the subsequent OpenProcess call on LSASS succeeds.
+. Detection-evasion tiers for LSASS access:
+1.Static signature (e.g., running Mimikatz directly) — caught immediately by AV signature matching at the file layer.
+2.Behavioral detection (e.g., procdump.exe -ma lsass.exe) — passes static signature checks (legitimate signed Sysinternals binary) but the behavior
+ (non-LSASS process calling MiniDumpWriteDump against LSASS) is a well-known pattern reliably flagged by modern EDR.
+3.Direct syscall tooling — bypasses ntdll hooks entirely (see Concept 4); hardest to detect because there's no user-mode hook to trip.
+
+. Flipping UseLogonCredential to 1 and waiting for re-authentication re-enables plaintext password caching — a known registry-based credential exposure technique.
+. Against Credential Guard: pivot to alternate credential sources (SAM, NTDS.dit, DPAPI blobs, network capture) rather than attempting a direct LSASS dump.
+
+Defensive relevance:
+. SACL auditing on LSASS logs handle-open attempts; Sysmon Event ID 10 (ProcessAccess) with a target image of lsass.exe is a cornerstone detection rule in most EDR/SIEM configurations.
+. Credential Guard is a primary mitigation against all forms of LSASS memory scraping.
