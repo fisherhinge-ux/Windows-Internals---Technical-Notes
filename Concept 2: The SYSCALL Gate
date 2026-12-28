@@ -1,0 +1,23 @@
+Core mechanism:
+User-mode code reaches kernel services through a single, hardware-defined gate: the SYSCALL instruction (x86-64; SYSENTER on older 32-bit systems).
+
+Unlike a normal CALL/JMP which can target any address, SYSCALL can only ever jump to one fixed address — stored in a Model-Specific Register called LSTAR. This register is written once by the kernel at boot.
+User-mode code cannot write to LSTAR.
+
+On SYSCALL execution (as one atomic hardware operation):
+
+1. CPL flips from 3 → 0.
+2. Execution jumps to the fixed address in LSTAR.
+
+Same thread throughout — no new thread is spawned for a syscall. Every thread has two separate stacks: a user-mode stack and a kernel-mode stack. The CPU automatically switches to the thread's kernel 
+stack during the SYSCALL transition (to prevent a corrupted user stack from feeding garbage into kernel execution) and switches back on return.
+
+SYSRET flips CPL back 0 → 3 and resumes execution immediately after the original SYSCALL instruction.
+
+Offensive relevance:
+Because the kernel entry point is fixed and controlled solely by the kernel, there is no way for user-mode code — malicious or not — to redirect execution into arbitrary kernel code via SYSCALL itself.
+Attacks instead target what happens after landing at that entry point (dispatch logic, or hooks placed before the instruction executes).
+
+Defensive relevance:
+The integrity of LSTAR is foundational; any technique capable of altering it would be a catastrophic, near-undetectable compromise — this is part of why 64-bit Windows aggressively protects core kernel
+structures via PatchGuard.
