@@ -1,0 +1,20 @@
+Core mechanism: 
+                Modern x86-64 CPUs enforce privilege separation in hardware, not software. The Current Privilege Level (CPL) is a 2-bit field stored in the CS (Code Segment) register, with value 0-3 called 
+"rings." Ring 0 = Kernel mode (full hardware access). Ring 3 = user mode (restricted). Ring 1-2 exit in the x86 spec but are unused by both Windows and Linux.
+
+Before executing any instructions, the CPU checks whether that instructions requires Ring 0 and whether the current CPL permits it. if a Ring 3 process attempt a privileged instructions (direct port I/O, 
+loading control register,halting the CPU), the hardware itself refuses and raises a General Protection Fault(#GP). The OS fault handler catches this and terminates the offending process 
+(Windows access violation: Linux SIGSEGV/SIGILL).
+
+Critical principle:
+                    Software cannot grant itself privilege. There is no instructions allowing Ring 3 code to jump arbitrarily into Ring 0. Crossing the boundary requires a controlled,Kernel-defined gate.
+
+
+Offensive relevance:
+. Any attempt to directly manipulate hardware/kernel memory from user-mode code without going through the proper gate will fault immediately — this is why all privilege escalation ultimately routes through either
+a legitimate syscall, a kernel exploit, or a signed/trusted intermediary.
+. Kernel exploits (EoP drivers, vulnerable kernel modules) are valuable precisely because they get validated code to misbehave once already in Ring 0 — not because they bypass the ring check itself.
+
+Defensive relevance:
+. Ring separation is the base assumption nearly all other Windows security mechanisms rely on. Kernel-mode anti-cheat/EDR components exist specifically because Ring 3 visibility into Ring 0 behavior is otherwise 
+impossible.
