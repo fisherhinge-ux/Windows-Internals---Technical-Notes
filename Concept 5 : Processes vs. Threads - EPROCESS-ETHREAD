@@ -1,0 +1,25 @@
+Core mechanism: 
+A process is a container, not an execution unit. Represented in the kernel by the EPROCESS structure, containing:
+
+. Virtual address space — private per process; one process cannot read another's memory directly (separate page tables). Process injection requires explicit API calls to cross this boundary.
+. Handle table — references to open kernel objects (files, registry keys, other processes/threads). Handles are indices local to that process's table; they have no meaning in another process's context.
+. Security token — describes identity: user SID, group SIDs, privileges (SeDebugPrivilege, SeImpersonatePrivilege, etc.). Every kernel access check references this.
+
+A list of at least one thread.
+
+A thread is the actual unit of CPU execution, represented by ETHREAD, containing:
+
+. CPU register state (RIP, RSP, general-purpose registers).
+. Its own user-mode and kernel-mode stacks.
+. An optional thread token that overrides the process token for that thread only (the mechanism behind impersonation).
+. A pointer back to its parent EPROCESS.
+
+Offensive relevance
+. Process injection: writing shellcode into another process's address space (crossing the boundary deliberately via API), then creating a thread inside that process to execute it.
+ Requires a process handle with sufficient rights, which is itself gated by a token check.
+. Token theft: duplicate a higher-privileged process's token and assign it to your own thread — the kernel subsequently treats all access checks for that thread as if it belonged to the stolen identity.
+. Process hollowing: create a legitimate-looking process, replace its memory contents, redirect thread execution to attacker code — all just controlled manipulation of EPROCESS/ETHREAD fields.
+
+Defensive relevance
+Behavioral detection tools monitor for anomalous handle acquisitions (e.g., a low-privilege process opening a handle to LSASS or another process with PROCESS_VM_WRITE/PROCESS_CREATE_THREAD rights)
+as a strong injection indicator.
