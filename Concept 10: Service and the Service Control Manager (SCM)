@@ -1,0 +1,46 @@
+Core mechanism:
+ The SCM (services.exe) runs as SYSTEM, in Session 0, starting early at boot — independent of any user login. It manages all background services via configuration stored at:
+
+HKLM\SYSTEM\CurrentControlSet\Services\<ServiceName>
+
+Key value: ImagePath — the literal path to the executable the SCM launches, plus the account context (ObjectName) the service runs as.
+
+Two distinct, unrelated privilege escalation surfaces exist here:
+
+1. Registry ImagePath Hijack If an attacker has write access to a service's ImagePath registry value directly (typically due to a DACL misconfiguration on that specific key),
+  overwriting it redirects the SCM to launch an attacker-controlled binary — inheriting whatever privilege level the service account has (commonly SYSTEM).
+
+2. Unquoted Service Path (CWE-428) — entirely unrelated to registry permissions. If a service's ImagePath is an unquoted string containing spaces, e.g.:
+C:\Program Files\My App\service binary.exe
+
+Windows' CreateProcess parses this ambiguously, trying candidate executables at every space-delimited breakpoint in order:
+
+1. C:\Program.exe
+2. C:\Program Files\My.exe
+3. C:\Program Files\My App\service.exe
+4. C:\Program Files\My App\service binary.exe   (the real binary)
+
+If an attacker has filesystem write access (not registry access) to any folder along that broken path, planting an executable at the earliest matching breakpoint causes it to execute instead of 
+ the legitimate binary, inheriting the service's privilege — the registry ImagePath value itself is never modified.
+
+Operational note: SCM expects services to respond with a status within a timeout (~30 seconds) or it will terminate them. 
+A malicious payload that has already spawned as an independent process is not killed when the parent service wrapper is terminated by SCM — it continues running independently.
+
+Offensive side
+powershell
+# Enumerate unquoted service paths with spaces and no quotes (PowerUp.ps1)
+Get-UnquotedService
+
+# Or via winPEAS
+.\winPEASx64.exe quiet servicesinfo
+
+# Manual check via sc / wmic
+wmic service get name,displayname,pathname,startmode | findstr /i /v "C:\Windows\\"
+cmd
+REM Registry ImagePath hijack (requires write access to the key)
+sc config <ServiceName> binpath= "C:\temp\shell.exe"
+sc start <ServiceName>
+
+Defensive relevance
+Service binary paths should always be quoted by developers/installers. Get-UnquotedService-style enumeration should be a standard part of any Windows hardening audit.
+Restrict write access on C:\, C:\Program Files\, and any custom install root to Administrators only — standard install locations are not writable by standard users by default, but third-party installers frequently misconfigure this.
